@@ -1,0 +1,7 @@
+visualizador-urologico-3d/
+├── .gitignore
+├── README.md
+├── visualizador_urologico_3d.html
+└── scripts/
+    ├── exportar_uro_3d.py
+    └── consolidar_glb.py
