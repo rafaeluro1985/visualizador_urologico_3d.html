@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>UroView 3D — Planejamento Cirúrgico & Educação ao Paciente</title>
+    
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Fonte Inter para estética médica moderna -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Ícones Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Three.js e Loaders via CDN (versão r128 compatível com scripts clássicos globais) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1120;
+            color: #f1f5f9;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        /* Estilização personalizada da barra de rolagem do painel */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+            border-radius: 999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.5);
+            border-radius: 999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.8);
+        }
+
+        /* Estilização dos sliders de opacidade */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 5px;
+            background: #334155;
+            border-radius: 999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+            transition: transform 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+
+        /* Input de cor customizado */
+        input[type="color"] {
+            -webkit-appearance: none;
+            border: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            cursor: pointer;
+            background: transparent;
+            padding: 0;
+        }
+        input[type="color"]::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+        input[type="color"]::-webkit-color-swatch {
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 6px;
+        }
+
+        /* Transição suave do painel lateral */
+        #sidebar {
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease;
+        }
+
+        /* Overlay de Drag & Drop */
+        #drop-overlay {
+            backdrop-filter: blur(8px);
+            transition: opacity 0.2s ease, visibility 0.2s ease;
+        }
+
+        /* Canvas 3D ocupando toda a área */
+        #viewer-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen relative select-none">
+
+    <!-- Container Principal do Canvas 3D -->
+    <div id="canvas-container" class="absolute inset-0 z-0 bg-gradient-to-b from-[#0f172a] via-[#0b1120] to-[#060913]">
+        <canvas id="viewer-canvas"></canvas>
+    </div>
+
+    <!-- Cabeçalho Superior Flutuante -->
+    <header id="top-bar" class="absolute top-3 left-3 right-3 z-20 flex items-center justify-between pointer-events-none gap-2">
+        <!-- Logo e Status -->
+        <div class="pointer-events-auto flex items-center gap-3 bg-slate-900/80 backdrop-blur-md border border-slate-700/60 px-3.5 py-2 rounded-2xl shadow-xl">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-inner">
+                <i data-lucide="box" class="w-4 h-4 text-white"></i>
+            </div>
+            <div>
+                <h1 class="text-sm font-semibold tracking-tight text-slate-100 leading-tight flex items-center gap-2">
+                    UroView 3D
+                    <span class="hidden sm:inline-block text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                        100% Local / LGPD
+                    </span>
+                </h1>
+                <p id="model-subtitle" class="text-[11px] text-slate-400 leading-tight">
+                    Caso Demo: Tumor Endofítico & Cálculo Coraliforme
+                </p>
+            </div>
+        </div>
+
+        <!-- Botões de Ação Superiores -->
+        <div class="pointer-events-auto flex items-center gap-2">
+            <button id="btn-patient-mode" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 backdrop-blur-md border border-slate-700/60 text-xs font-medium text-slate-200 transition shadow-lg">
+                <i data-lucide="presentation" class="w-3.5 h-3.5 text-sky-400"></i>
+                <span class="hidden sm:inline">Modo Paciente</span>
+            </button>
+
+            <button id="btn-toggle-sidebar" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600/90 hover:bg-sky-500 backdrop-blur-md border border-sky-400/40 text-xs font-medium text-white transition shadow-lg">
+                <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Camadas</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Painel Lateral Retrátil (Camadas e Controles) -->
+    <aside id="sidebar" class="absolute top-16 bottom-3 left-3 z-20 w-[300px] sm:w-[320px] max-w-[calc(100vw-1.5rem)] bg-slate-900/85 backdrop-blur-xl border border-slate-700/60 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+        
+        <!-- Título do Painel -->
+        <div class="px-4 py-3 border-b border-slate-700/60 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <i data-lucide="sliders-horizontal" class="w-4 h-4 text-sky-400"></i>
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-200">Estruturas 3D</h2>
+            </div>
+            <span id="layer-count-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                0 camadas
+            </span>
+        </div>
+
+        <!-- Botões Rápidos de Visualização -->
+        <div class="p-3 border-b border-slate-700/60 grid grid-cols-2 gap-2">
+            <button id="btn-show-all" class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-200 transition">
+                <i data-lucide="eye" class="w-3.5 h-3.5 text-emerald-400"></i>
+                Ver tudo
+            </button>
+            <button id="btn-focus-internal" class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-200 transition">
+                <i data-lucide="scan-eye" class="w-3.5 h-3.5 text-amber-400"></i>
+                Foco Interno
+            </button>
+            <button id="btn-reset-camera" class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-200 transition">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-sky-400"></i>
+                Resetar Câmera
+            </button>
+            <button id="btn-toggle-axes" class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-200 transition">
+                <i data-lucide="move-3d" class="w-3.5 h-3.5 text-purple-400"></i>
+                Eixos / Grade
+            </button>
+        </div>
+
+        <!-- Lista de Camadas (Scrollável) -->
+        <div id="layers-list" class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2.5">
+            <!-- Camadas inseridas dinamicamente via JS -->
+        </div>
+
+        <!-- Rodapé do Painel: Upload de Arquivos e Voltar ao Demo -->
+        <div class="p-3 border-t border-slate-700/60 bg-slate-950/50 space-y-2">
+            <!-- Input oculto para seleção de arquivos -->
+            <input type="file" id="file-input" multiple accept=".glb,.gltf,.stl" class="hidden">
+            
+            <button id="btn-upload" class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-xs font-semibold text-white shadow-lg transition">
+                <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+                Carregar GLB / GLTF / STL
+            </button>
+
+            <button id="btn-load-demo" class="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/90 border border-slate-700 text-[11px] font-medium text-slate-300 transition">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+                Voltar ao Caso Demo
+            </button>
+            
+            <p class="text-[10px] text-center text-slate-500 leading-tight pt-0.5">
+                Arraste um ou mais arquivos <strong>.STL</strong> ou um <strong>.GLB</strong> para a tela.
+            </p>
+        </div>
+    </aside>
+
+    <!-- Dica Discreta de Controles no Canto Inferior Direito -->
+    <div id="controls-hint" class="hidden md:flex absolute bottom-3 right-3 z-10 items-center gap-3 px-3 py-1.5 rounded-xl bg-slate-900/60 backdrop-blur-md border border-slate-800/80 text-[11px] text-slate-400 pointer-events-none">
+        <span><strong class="text-slate-300">Botão Esq:</strong> Girar</span>
+        <span>•</span>
+        <span><strong class="text-slate-300">Scroll:</strong> Zoom</span>
+        <span>•</span>
+        <span><strong class="text-slate-300">Botão Dir:</strong> Mover</span>
+    </div>
+
+    <!-- Botão Flutuante para Sair do Modo Paciente (Visível apenas no Modo Paciente) -->
+    <button id="btn-exit-patient" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900/90 hover:bg-slate-800 backdrop-blur-md border border-slate-600/80 text-xs font-medium text-slate-100 shadow-2xl transition">
+        <i data-lucide="settings-2" class="w-4 h-4 text-sky-400"></i>
+        Sair do Modo Paciente
+    </button>
+
+    <!-- Notificação Toast Customizada (Substitui alert()) -->
+    <div id="toast" class="fixed bottom-4 right-4 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900/95 border border-slate-700 text-xs font-medium text-slate-100 shadow-2xl backdrop-blur-md max-w-sm">
+        <i id="toast-icon" data-lucide="info" class="w-4 h-4 text-sky-400 shrink-0"></i>
+        <span id="toast-message">Mensagem</span>
+    </div>
+
+    <!-- Overlay de Drag & Drop -->
+    <div id="drop-overlay" class="fixed inset-0 z-40 bg-slate-950/75 border-2 border-dashed border-sky-400/80 m-3 rounded-3xl flex flex-col items-center justify-center opacity-0 invisible pointer-events-none">
+        <div class="w-16 h-16 rounded-2xl bg-sky-500/20 flex items-center justify-center mb-4">
+            <i data-lucide="file-up" class="w-8 h-8 text-sky-400"></i>
+        </div>
+        <h3 class="text-lg font-semibold text-white">Solte seus arquivos 3D aqui</h3>
+        <p class="text-xs text-slate-300 mt-1">Suporta .GLB, .GLTF e múltiplos arquivos .STL simultâneos</p>
+    </div>
+
+    <script>
+        /**
+         * =====================================================================
+         * UroView 3D - Visualizador Web 3D para Planejamento Cirúrgico Urológico
+         * Roda 100% no navegador (Client-Side) preservando a LGPD.
+         * =====================================================================
+         */
+
+        // --- Estado Global da Aplicação ---
+        const state = {
+            scene: null,
+            camera: null,
+            renderer: null,
+            controls: null,
+            modelGroup: null,
+            helpersGroup: null,
+            layers: [], // Array de objetos: { id, name, mesh, color, opacity, visible, isParenchyma }
+            isPatientMode: false,
+            isSidebarOpen: window.innerWidth >= 768,
+            showHelpers: true,
+            defaultCameraPos: new THREE.Vector3(0, 1.5, 9.5),
+            defaultTarget: new THREE.Vector3(0, 0, 0)
+        };
+
+        // --- Paleta de cores inteligentes para múltiplos arquivos STL ---
+        const STL_COLOR_PALETTE = [
+            { keyword: ['rim', 'kidney', 'parenq', 'cortex'], color: '#e17075', opacity: 0.50, isParenchyma: true },
+            { keyword: ['tumor', 'lesao', 'massa', 'nodulo', 'cisto'], color: '#f59e0b', opacity: 1.0, isParenchyma: false },
+            { keyword: ['art', 'arteria', 'aorta'], color: '#ef4444', opacity: 1.0, isParenchyma: false },
+            { keyword: ['veia', 'vein', 'cava', 'venos'], color: '#3b82f6', opacity: 1.0, isParenchyma: false },
+            { keyword: ['pelve', 'coletor', 'ureter', 'calice', 'sistema'], color: '#d6d3d1', opacity: 0.85, isParenchyma: false },
+            { keyword: ['calculo', 'pedra', 'stone', 'coral', 'litiase'], color: '#fde047', opacity: 1.0, isParenchyma: false }
+        ];
+
+        const FALLBACK_COLORS = ['#38bdf8', '#a855f7', '#10b981', '#f97316', '#ec4899', '#eab308'];
+
+        // --- Sistema de Notificação Toast (Sem usar alert) ---
+        let toastTimeout;
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            const msgEl = document.getElementById('toast-message');
+            const iconEl = document.getElementById('toast-icon');
+
+            msgEl.textContent = message;
+            
+            let iconName = 'info';
+            let colorClass = 'text-sky-400';
+            if (type === 'success') { iconName = 'check-circle-2'; colorClass = 'text-emerald-400'; }
+            if (type === 'error') { iconName = 'alert-circle'; colorClass = 'text-rose-400'; }
+            if (type === 'warning') { iconName = 'alert-triangle'; colorClass = 'text-amber-400'; }
+
+            iconEl.setAttribute('data-lucide', iconName);
+            iconEl.className = `w-4 h-4 shrink-0 ${colorClass}`;
+            lucide.createIcons();
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3500);
+        }
+
+        // --- Inicialização da Cena Three.js ---
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+            const canvas = document.getElementById('viewer-canvas');
+
+            // Cena
+            state.scene = new THREE.Scene();
+
+            // Câmera
+            state.camera = new THREE.PerspectiveCamera(
+                42,
+                container.clientWidth / container.clientHeight,
+                0.05,
+                1000
+            );
+            state.camera.position.copy(state.defaultCameraPos);
+
+            // Renderizador
+            state.renderer = new THREE.WebGLRenderer({
+                canvas: canvas,
+                antialias: true,
+                alpha: true,
+                powerPreference: 'high-performance'
+            });
+            state.renderer.setSize(container.clientWidth, container.clientHeight);
+            state.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            state.renderer.outputEncoding = THREE.sRGBEncoding;
+            state.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            state.renderer.toneMappingExposure = 1.1;
+
+            // Controles de Câmera Suaves (OrbitControls)
+            state.controls = new THREE.OrbitControls(state.camera, state.renderer.domElement);
+            state.controls.enableDamping = true;
+            state.controls.dampingFactor = 0.06;
+            state.controls.screenSpacePanning = true;
+            state.controls.minDistance = 1.2;
+            state.controls.maxDistance = 40;
+            state.controls.target.copy(state.defaultTarget);
+
+            // Iluminação Médica Realista
+            const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x1e293b, 0.85);
+            hemiLight.position.set(0, 20, 0);
+            state.scene.add(hemiLight);
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
+            keyLight.position.set(8, 12, 10);
+            state.scene.add(keyLight);
+
+            const fillLight = new THREE.DirectionalLight(0xbae6fd, 0.55);
+            fillLight.position.set(-10, -4, 6);
+            state.scene.add(fillLight);
+
+            const rimLight = new THREE.DirectionalLight(0xfde68a, 0.45);
+            rimLight.position.set(0, 5, -12);
+            state.scene.add(rimLight);
+
+            // Grupo para os modelos 3D carregados
+            state.modelGroup = new THREE.Group();
+            state.scene.add(state.modelGroup);
+
+            // Grupo de Helpers (Grade e Eixos discretos)
+            state.helpersGroup = new THREE.Group();
+            const gridHelper = new THREE.GridHelper(12, 12, 0x334155, 0x1e293b);
+            gridHelper.position.y = -3.8;
+            gridHelper.material.opacity = 0.45;
+            gridHelper.material.transparent = true;
+            state.helpersGroup.add(gridHelper);
+
+            const axesHelper = new THREE.AxesHelper(2.5);
+            axesHelper.position.set(-4.5, -3.79, -4.5);
+            state.helpersGroup.add(axesHelper);
+
+            state.scene.add(state.helpersGroup);
+
+            // Listener de redimensionamento responsivo
+            window.addEventListener('resize', onWindowResize);
+
+            // Atualiza visibilidade inicial do painel lateral no mobile
+            updateSidebarVisibility();
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container || !state.camera || !state.renderer) return;
+
+            state.camera.aspect = container.clientWidth / container.clientHeight;
+            state.camera.updateProjectionMatrix();
+            state.renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        // Loop principal de animação
+        function animate() {
+            requestAnimationFrame(animate);
+            if (state.controls) state.controls.update();
+            if (state.renderer && state.scene && state.camera) {
+                state.renderer.render(state.scene, state.camera);
+            }
+        }
+
+        // --- Limpar Modelos Anteriores ---
+        function clearCurrentModel() {
+            while (state.modelGroup.children.length > 0) {
+                const child = state.modelGroup.children[0];
+                state.modelGroup.remove(child);
+                if (child.geometry) child.geometry.dispose();
+                if (child.material) {
+                    if (Array.isArray(child.material)) {
+                        child.material.forEach(m => m.dispose());
+                    } else {
+                        child.material.dispose();
+                    }
+                }
+            }
+            state.layers = [];
+            renderLayersList();
+        }
+
+        // --- Centralizar e Enquadrar Qualquer Modelo Automaticamente ---
+        function fitCameraToObject(object) {
+            const box = new THREE.Box3().setFromObject(object);
+            if (box.isEmpty()) return;
+
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+
+            // Move o grupo para a origem (0,0,0)
+            object.position.sub(center);
+
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const fov = state.camera.fov * (Math.PI / 180);
+            let cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2)) * 1.9;
+            cameraZ = Math.max(cameraZ, 4);
+
+            state.defaultCameraPos.set(cameraZ * 0.15, cameraZ * 0.1, cameraZ);
+            state.defaultTarget.set(0, 0, 0);
+
+            state.camera.position.copy(state.defaultCameraPos);
+            state.controls.target.copy(state.defaultTarget);
+            state.controls.update();
+
+            // Ajusta a altura da grade abaixo do modelo
+            const grid = state.helpersGroup.children[0];
+            if (grid) {
+                grid.position.y = -(size.y / 2) - 0.8;
+                state.helpersGroup.children[1].position.y = -(size.y / 2) - 0.79;
+            }
+        }
+
+        // --- Construtor do Caso Demo Procedural (Rim + Tumor + Vasos + Pelve + Coraliforme) ---
+        function loadDemoCase() {
+            clearCurrentModel();
+            document.getElementById('model-subtitle').textContent = 'Caso Demo: Tumor Endofítico & Cálculo Coraliforme';
+
+            // Helper para criar material médico realista
+            const createMedicalMat = (colorHex, opacity = 1.0, roughness = 0.35, metalness = 0.08) => {
+                return new THREE.MeshPhysicalMaterial({
+                    color: new THREE.Color(colorHex),
+                    transparent: opacity < 1.0,
+                    opacity: opacity,
+                    roughness: roughness,
+                    metalness: metalness,
+                    clearcoat: 0.35,
+                    clearcoatRoughness: 0.25,
+                    depthWrite: opacity >= 0.95,
+                    side: THREE.DoubleSide
+                });
+            };
+
+            // 1. Parênquima Renal (formato orgânico de feijão/rim esculpido proceduralmente)
+            const kidneyGeom = new THREE.SphereGeometry(2.1, 48, 48);
+            const posAttr = kidneyGeom.attributes.position;
+            const v = new THREE.Vector3();
+            for (let i = 0; i < posAttr.count; i++) {
+                v.fromBufferAttribute(posAttr, i);
+                // Alonga no eixo Y e achata no eixo Z
+                v.y *= 1.55;
+                v.z *= 0.72;
+                v.x *= 0.95;
+                // Cria o hilo renal (concavidade medial na esquerda)
+                const hiloFactor = Math.exp(-Math.pow(v.y / 1.4, 2)) * (v.x < 0 ? 1 : 0);
+                v.x += hiloFactor * 0.85;
+                // Curvatura suave lateral
+                v.x += Math.sin(v.y * 0.5) * 0.12;
+                posAttr.setXYZ(i, v.x, v.y, v.z);
+            }
+            kidneyGeom.computeVertexNormals();
+            const kidneyMat = createMedicalMat('#d96b70', 0.50, 0.4, 0.05);
+            const kidneyMesh = new THREE.Mesh(kidneyGeom, kidneyMat);
+            kidneyMesh.name = 'Parênquima Renal';
+            kidneyMesh.renderOrder = 3; // Renderiza por cima das estruturas internas translúcidas
+
+            // 2. Tumor Endofítico (esfera irregular inserida no polo médio/superior lateral)
+            const tumorGeom = new THREE.IcosahedronGeometry(0.95, 4);
+            const tPos = tumorGeom.attributes.position;
+            for (let i = 0; i < tPos.count; i++) {
+                v.fromBufferAttribute(tPos, i);
+                const noise = 1 + 0.12 * Math.sin(v.x * 4) * Math.cos(v.y * 4) * Math.sin(v.z * 3);
+                v.multiplyScalar(noise);
+                tPos.setXYZ(i, v.x, v.y, v.z);
+            }
+            tumorGeom.computeVertexNormals();
+            const tumorMat = createMedicalMat('#f59e0b', 1.0, 0.5, 0.05);
+            const tumorMesh = new THREE.Mesh(tumorGeom, tumorMat);
+            tumorMesh.position.set(1.05, 0.95, 0.15);
+            tumorMesh.name = 'Tumor Endofítico';
+            tumorMesh.renderOrder = 1;
+
+            // 3. Artéria Renal (ramo principal + segmentares em vermelho vivo)
+            const arteryGroup = new THREE.Group();
+            arteryGroup.name = 'Artéria Renal';
+            const arteryMat = createMedicalMat('#ef4444', 1.0, 0.3, 0.1);
+            const artCurves = [
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-3.8, 0.35, 0.25),
+                    new THREE.Vector3(-2.1, 0.25, 0.2),
+                    new THREE.Vector3(-0.9, 0.3, 0.15),
+                    new THREE.Vector3(0.2, 0.8, 0.1),
+                    new THREE.Vector3(0.85, 1.35, 0.05)
+                ]),
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-0.9, 0.3, 0.15),
+                    new THREE.Vector3(-0.1, -0.3, 0.22),
+                    new THREE.Vector3(0.55, -0.95, 0.15)
+                ])
+            ];
+            artCurves.forEach((curve, idx) => {
+                const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, idx === 0 ? 0.16 : 0.1, 14, false), arteryMat);
+                arteryGroup.add(tube);
+            });
+
+            // 4. Veia Renal (em azul)
+            const veinGroup = new THREE.Group();
+            veinGroup.name = 'Veia Renal';
+            const veinMat = createMedicalMat('#3b82f6', 1.0, 0.3, 0.1);
+            const veinCurves = [
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-3.8, -0.25, 0.65),
+                    new THREE.Vector3(-2.0, -0.2, 0.55),
+                    new THREE.Vector3(-0.85, -0.1, 0.35),
+                    new THREE.Vector3(0.15, 0.3, 0.25)
+                ]),
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-0.85, -0.1, 0.35),
+                    new THREE.Vector3(-0.2, -0.8, 0.3),
+                    new THREE.Vector3(0.45, -1.4, 0.2)
+                ])
+            ];
+            veinCurves.forEach((curve, idx) => {
+                const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, idx === 0 ? 0.2 : 0.12, 14, false), veinMat);
+                veinGroup.add(tube);
+            });
+
+            // 5. Sistema Coletor / Pelve Renal + Ureter (bege/cinza claro)
+            const pelvisGroup = new THREE.Group();
+            pelvisGroup.name = 'Sistema Coletor / Pelve';
+            const pelvisMat = createMedicalMat('#d6d3d1', 0.85, 0.45, 0.02);
+            const pelvisCurves = [
+                // Ureter até a pelve
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-1.35, -3.5, -0.2),
+                    new THREE.Vector3(-1.25, -2.1, -0.25),
+                    new THREE.Vector3(-0.95, -0.95, -0.2),
+                    new THREE.Vector3(-0.45, -0.25, -0.15)
+                ]),
+                // Cálice superior
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-0.45, -0.25, -0.15),
+                    new THREE.Vector3(0.1, 0.7, -0.15),
+                    new THREE.Vector3(0.4, 1.5, -0.1)
+                ]),
+                // Cálice inferior
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-0.45, -0.25, -0.15),
+                    new THREE.Vector3(0.15, -1.1, -0.1),
+                    new THREE.Vector3(0.55, -1.85, -0.1)
+                ]),
+                // Cálice médio
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-0.45, -0.25, -0.15),
+                    new THREE.Vector3(0.45, -0.35, -0.1)
+                ])
+            ];
+            pelvisCurves.forEach((curve, idx) => {
+                const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, idx === 0 ? 0.14 : 0.11, 12, false), pelvisMat);
+                pelvisGroup.add(tube);
+            });
+
+            // 6. Cálculo Coraliforme (dourado/branco brilhante ocupando pelve e cálices inferiores/médios)
+            const stoneGroup = new THREE.Group();
+            stoneGroup.name = 'Cálculo Coraliforme';
+            const stoneMat = createMedicalMat('#fef08a', 1.0, 0.25, 0.35);
+            const stoneCurves = [
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-0.55, -0.45, -0.15),
+                    new THREE.Vector3(-0.15, -0.35, -0.12),
+                    new THREE.Vector3(0.35, -0.38, -0.1)
+                ]),
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-0.15, -0.35, -0.12),
+                    new THREE.Vector3(0.15, -1.05, -0.1),
+                    new THREE.Vector3(0.48, -1.72, -0.08)
+                ]),
+                new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-0.25, -0.25, -0.12),
+                    new THREE.Vector3(0.05, 0.45, -0.12)
+                ])
+            ];
+            stoneCurves.forEach((curve, idx) => {
+                const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, idx === 0 ? 0.22 : 0.14, 10, false), stoneMat);
+                stoneGroup.add(tube);
+            });
+
+            // Adiciona todos ao grupo do modelo
+            const demoItems = [
+                { mesh: kidneyMesh, color: '#d96b70', opacity: 0.50, isParenchyma: true },
+                { mesh: tumorMesh, color: '#f59e0b', opacity: 1.0, isParenchyma: false },
+                { mesh: arteryGroup, color: '#ef4444', opacity: 1.0, isParenchyma: false },
+                { mesh: veinGroup, color: '#3b82f6', opacity: 1.0, isParenchyma: false },
+                { mesh: pelvisGroup, color: '#d6d3d1', opacity: 0.85, isParenchyma: false },
+                { mesh: stoneGroup, color: '#fef08a', opacity: 1.0, isParenchyma: false }
+            ];
+
+            demoItems.forEach((item, index) => {
+                state.modelGroup.add(item.mesh);
+                state.layers.push({
+                    id: `layer-${Date.now()}-${index}`,
+                    name: item.mesh.name,
+                    mesh: item.mesh,
+                    color: item.color,
+                    opacity: item.opacity,
+                    visible: true,
+                    isParenchyma: item.isParenchyma
+                });
+            });
+
+            fitCameraToObject(state.modelGroup);
+            renderLayersList();
+        }
+
+        // --- Auxiliar para aplicar cor/opacidade a um Mesh ou Group ---
+        function applyMaterialToObject(obj, colorHex, opacity) {
+            obj.traverse((node) => {
+                if (node.isMesh && node.material) {
+                    const mats = Array.isArray(node.material) ? node.material : [node.material];
+                    mats.forEach(mat => {
+                        if (colorHex) mat.color.set(colorHex);
+                        mat.opacity = opacity;
+                        mat.transparent = opacity < 1.0;
+                        mat.depthWrite = opacity >= 0.95;
+                        mat.needsUpdate = true;
+                    });
+                }
+            });
+        }
+
+        // --- Inferir cor e opacidade automática pelo nome do arquivo/nó ---
+        function guessStyleFromName(name, index) {
+            const lower = name.toLowerCase();
+            for (const rule of STL_COLOR_PALETTE) {
+                if (rule.keyword.some(k => lower.includes(k))) {
+                    return { color: rule.color, opacity: rule.opacity, isParenchyma: rule.isParenchyma };
+                }
+            }
+            return {
+                color: FALLBACK_COLORS[index % FALLBACK_COLORS.length],
+                opacity: 1.0,
+                isParenchyma: false
+            };
+        }
+
+        // --- Carregamento de Arquivos Locais (GLB / GLTF / STL) ---
+        async function handleFiles(fileList) {
+            const files = Array.from(fileList);
+            if (!files.length) return;
+
+            const glbFiles = files.filter(f => /\.(glb|gltf)$/i.test(f.name));
+            const stlFiles = files.filter(f => /\.stl$/i.test(f.name));
+
+            if (glbFiles.length === 0 && stlFiles.length === 0) {
+                showToast('Formato não suportado. Use arquivos .GLB, .GLTF ou .STL.', 'error');
+                return;
+            }
+
+            clearCurrentModel();
+
+            if (glbFiles.length > 0) {
+                await loadGLBFile(glbFiles[0]);
+                document.getElementById('model-subtitle').textContent = `Arquivo: ${glbFiles[0].name}`;
+            } else if (stlFiles.length > 0) {
+                await loadMultipleSTLFiles(stlFiles);
+                document.getElementById('model-subtitle').textContent = `${stlFiles.length} estrutura(s) STL carregada(s)`;
+            }
+
+            fitCameraToObject(state.modelGroup);
+            renderLayersList();
+        }
+
+        // Carrega um arquivo GLB/GLTF extraindo suas sub-malhas nomeadas
+        function loadGLBFile(file) {
+            return new Promise((resolve) => {
+                const url = URL.createObjectURL(file);
+                const loader = new THREE.GLTFLoader();
+
+                loader.load(
+                    url,
+                    (gltf) => {
+                        URL.revokeObjectURL(url);
+                        const root = gltf.scene;
+                        state.modelGroup.add(root);
+
+                        let meshIndex = 0;
+                        root.traverse((node) => {
+                            if (node.isMesh) {
+                                // Garante material editável e independente
+                                if (node.material) {
+                                    node.material = node.material.clone();
+                                    node.material.side = THREE.DoubleSide;
+                                }
+                                const name = node.name && node.name.trim() !== '' ? node.name : `Estrutura ${meshIndex + 1}`;
+                                const currentColor = node.material && node.material.color
+                                    ? '#' + node.material.color.getHexString()
+                                    : guessStyleFromName(name, meshIndex).color;
+                                const currentOpacity = node.material ? node.material.opacity : 1.0;
+                                const isParenchyma = /rim|kidney|parenq/i.test(name);
+
+                                state.layers.push({
+                                    id: `glb-${Date.now()}-${meshIndex}`,
+                                    name: name,
+                                    mesh: node,
+                                    color: currentColor,
+                                    opacity: currentOpacity,
+                                    visible: true,
+                                    isParenchyma: isParenchyma
+                                });
+                                meshIndex++;
+                            }
+                        });
+
+                        showToast(`Modelo GLB carregado (${meshIndex} camada(s)).`, 'success');
+                        resolve();
+                    },
+                    undefined,
+                    (err) => {
+                        URL.revokeObjectURL(url);
+                        console.error(err);
+                        showToast('Erro ao carregar arquivo GLB/GLTF.', 'error');
+                        loadDemoCase();
+                        resolve();
+                    }
+                );
+            });
+        }
+
+        // Carrega múltiplos arquivos STL simultaneamente
+        async function loadMultipleSTLFiles(files) {
+            const loader = new THREE.STLLoader();
+            let loadedCount = 0;
+
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                try {
+                    const buffer = await file.arrayBuffer();
+                    const geometry = loader.parse(buffer);
+                    geometry.computeVertexNormals();
+
+                    const cleanName = file.name.replace(/\.stl$/i, '').replace(/[_-]+/g, ' ');
+                    const style = guessStyleFromName(cleanName, i);
+
+                    const material = new THREE.MeshPhysicalMaterial({
+                        color: new THREE.Color(style.color),
+                        transparent: style.opacity < 1.0,
+                        opacity: style.opacity,
+                        roughness: 0.4,
+                        metalness: 0.08,
+                        clearcoat: 0.25,
+                        depthWrite: style.opacity >= 0.95,
+                        side: THREE.DoubleSide
+                    });
+
+                    const mesh = new THREE.Mesh(geometry, material);
+                    mesh.name = cleanName;
+                    state.modelGroup.add(mesh);
+
+                    state.layers.push({
+                        id: `stl-${Date.now()}-${i}`,
+                        name: cleanName,
+                        mesh: mesh,
+                        color: style.color,
+                        opacity: style.opacity,
+                        visible: true,
+                        isParenchyma: style.isParenchyma
+                    });
+                    loadedCount++;
+                } catch (err) {
+                    console.error(`Erro ao ler ${file.name}:`, err);
+                    showToast(`Falha ao ler ${file.name}`, 'error');
+                }
+            }
+
+            if (loadedCount > 0) {
+                showToast(`${loadedCount} arquivo(s) STL carregado(s) localmente.`, 'success');
+            }
+        }
+
+        // --- Renderização da Lista de Camadas no Painel ---
+        function renderLayersList() {
+            const listEl = document.getElementById('layers-list');
+            const badge = document.getElementById('layer-count-badge');
+            listEl.innerHTML = '';
+            badge.textContent = `${state.layers.length} ${state.layers.length === 1 ? 'camada' : 'camadas'}`;
+
+            state.layers.forEach((layer) => {
+                const card = document.createElement('div');
+                card.className = 'p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60 hover:border-slate-600 transition space-y-2';
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                            <input type="checkbox" ${layer.visible ? 'checked' : ''} class="w-3.5 h-3.5 accent-sky-500 rounded cursor-pointer shrink-0">
+                            <span class="text-xs font-medium text-slate-200 truncate" title="${layer.name}">${layer.name}</span>
+                        </label>
+                        <input type="color" value="${layer.color}" title="Alterar cor da estrutura">
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <span class="text-[10px] text-slate-400 w-7 text-right opacity-label">${Math.round(layer.opacity * 100)}%</span>
+                        <input type="range" min="0" max="100" value="${Math.round(layer.opacity * 100)}" class="flex-1">
+                    </div>
+                `;
+
+                // Evento: Visibilidade
+                const checkbox = card.querySelector('input[type="checkbox"]');
+                checkbox.addEventListener('change', (e) => {
+                    layer.visible = e.target.checked;
+                    layer.mesh.visible = layer.visible;
+                });
+
+                // Evento: Cor
+                const colorPicker = card.querySelector('input[type="color"]');
+                colorPicker.addEventListener('input', (e) => {
+                    layer.color = e.target.value;
+                    applyMaterialToObject(layer.mesh, layer.color, layer.opacity);
+                });
+
+                // Evento: Opacidade
+                const rangeInput = card.querySelector('input[type="range"]');
+                const opacityLabel = card.querySelector('.opacity-label');
+                rangeInput.addEventListener('input', (e) => {
+                    const val = parseInt(e.target.value, 10);
+                    layer.opacity = val / 100;
+                    opacityLabel.textContent = `${val}%`;
+                    applyMaterialToObject(layer.mesh, null, layer.opacity);
+                });
+
+                listEl.appendChild(card);
+            });
+        }
+
+        // --- Controles da Interface (UI) ---
+        function updateSidebarVisibility() {
+            const sidebar = document.getElementById('sidebar');
+            if (state.isSidebarOpen && !state.isPatientMode) {
+                sidebar.classList.remove('-translate-x-[120%]', 'opacity-0', 'pointer-events-none');
+                sidebar.classList.add('translate-x-0', 'opacity-100');
+            } else {
+                sidebar.classList.remove('translate-x-0', 'opacity-100');
+                sidebar.classList.add('-translate-x-[120%]', 'opacity-0', 'pointer-events-none');
+            }
+        }
+
+        function setPatientMode(enabled) {
+            state.isPatientMode = enabled;
+            document.getElementById('top-bar').classList.toggle('hidden', enabled);
+            document.getElementById('controls-hint').classList.toggle('md:flex', !enabled);
+            document.getElementById('btn-exit-patient').classList.toggle('hidden', !enabled);
+            updateSidebarVisibility();
+            if (enabled) {
+                showToast('Modo Paciente ativado. Tela limpa para apresentação.', 'info');
+            }
+        }
+
+        function setupUIEvents() {
+            // Alternar Painel Lateral
+            document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
+                state.isSidebarOpen = !state.isSidebarOpen;
+                updateSidebarVisibility();
+            });
+
+            // Modo Paciente
+            document.getElementById('btn-patient-mode').addEventListener('click', () => setPatientMode(true));
+            document.getElementById('btn-exit-patient').addEventListener('click', () => setPatientMode(false));
+
+            // Botão: Ver Tudo
+            document.getElementById('btn-show-all').addEventListener('click', () => {
+                state.layers.forEach(layer => {
+                    layer.visible = true;
+                    layer.mesh.visible = true;
+                    if (layer.isParenchyma && layer.opacity < 0.2) {
+                        layer.opacity = 0.50;
+                        applyMaterialToObject(layer.mesh, null, layer.opacity);
+                    }
+                });
+                renderLayersList();
+            });
+
+            // Botão: Foco Interno (Oculta Parênquima Renal)
+            document.getElementById('btn-focus-internal').addEventListener('click', () => {
+                let foundParenchyma = false;
+                state.layers.forEach(layer => {
+                    if (layer.isParenchyma) {
+                        layer.visible = false;
+                        layer.mesh.visible = false;
+                        foundParenchyma = true;
+                    } else {
+                        layer.visible = true;
+                        layer.mesh.visible = true;
+                    }
+                });
+                if (!foundParenchyma && state.layers.length > 0) {
+                    // Fallback: oculta a primeira camada caso não tenha nome de rim
+                    state.layers[0].visible = false;
+                    state.layers[0].mesh.visible = false;
+                }
+                renderLayersList();
+                showToast('Parênquima ocultado para foco nas estruturas internas.', 'info');
+            });
+
+            // Botão: Resetar Câmera
+            document.getElementById('btn-reset-camera').addEventListener('click', () => {
+                state.camera.position.copy(state.defaultCameraPos);
+                state.controls.target.copy(state.defaultTarget);
+                state.controls.update();
+            });
+
+            // Botão: Alternar Grade / Eixos
+            document.getElementById('btn-toggle-axes').addEventListener('click', () => {
+                state.showHelpers = !state.showHelpers;
+                state.helpersGroup.visible = state.showHelpers;
+            });
+
+            // Upload via Botão
+            const fileInput = document.getElementById('file-input');
+            document.getElementById('btn-upload').addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', (e) => {
+                handleFiles(e.target.files);
+                fileInput.value = '';
+            });
+
+            // Voltar ao Demo
+            document.getElementById('btn-load-demo').addEventListener('click', () => {
+                loadDemoCase();
+                showToast('Caso Demo restaurado.', 'info');
+            });
+
+            // Drag & Drop na janela inteira
+            const dropOverlay = document.getElementById('drop-overlay');
+            let dragCounter = 0;
+
+            window.addEventListener('dragenter', (e) => {
+                e.preventDefault();
+                dragCounter++;
+                dropOverlay.classList.remove('opacity-0', 'invisible');
+                dropOverlay.classList.add('opacity-100', 'visible');
+            });
+
+            window.addEventListener('dragleave', (e) => {
+                e.preventDefault();
+                dragCounter--;
+                if (dragCounter <= 0) {
+                    dragCounter = 0;
+                    dropOverlay.classList.remove('opacity-100', 'visible');
+                    dropOverlay.classList.add('opacity-0', 'invisible');
+                }
+            });
+
+            window.addEventListener('dragover', (e) => e.preventDefault());
+
+            window.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dragCounter = 0;
+                dropOverlay.classList.remove('opacity-100', 'visible');
+                dropOverlay.classList.add('opacity-0', 'invisible');
+                if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+                    handleFiles(e.dataTransfer.files);
+                }
+            });
+        }
+
+        // --- Inicialização Geral após o Carregamento da Janela ---
+        window.onload = function () {
+            lucide.createIcons();
+            initThree();
+            setupUIEvents();
+            loadDemoCase();
+            animate();
+        };
+    </script>
+</body>
+</html>
